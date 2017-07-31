@@ -270,3 +270,72 @@ struct example_t
     boolean  enabled;
 }
 ```
+### 如何测试发送端？
++ 到目前的测试发现，发送端能够通过以太网/无线网卡发出；
++ 通过以下脚本可以在`发送端本地host`或者`本地以外但同一局域网下的host`验证是否发送成功
+```sh
+sudo tcpdump -i interface-name grep 7667
+```
+    + 如果成功，会看到发送端对应ip发出的一连串目的地是一组播地址的数据信息
+## 接收端
+```cpp lcm_listener.cpp
+#include <stdio.h>
+#include <lcm/lcm-cpp.hpp>
+#include "exlcm/example_t.hpp"
+
+class Handler{
+    public:
+        ~Handler(){}
+
+        void handleMessage(const lcm::ReceiveBuffer* rbuf,
+                    const std::string& chan,
+                    const exlcm::example_t* msg){
+            int i;
+            printf("Received message on channel \"%s\":\n", chan.c_str());
+            printf("  timestamp   = %lld\n", (long long)msg->timestamp);
+            printf("  position    = (%f, %f, %f)\n",
+                msg->position[0], msg->position[1], msg->position[2]);
+            printf("  orientation = (%f, %f, %f, %f)\n",
+                msg->oriention[0], msg->oriention[1],
+                msg->oriention[2], msg->oriention[3]);
+            printf("  ranges:");
+            for(i = 0; i < msg->num_ranges; i++)
+                printf(" %d", msg->ranges[i]);
+            printf("\n");
+            printf("  name        = '%s'\n", msg->name.c_str());
+            printf("  enabled     = %d\n", msg->enable);
+        }
+};
+
+int main(int argc, char** argv){
+    //lcm::LCM lcm;
+    lcm::LCM lcm("udpm://239.255.76.67:7667?ttl=1");
+    if(!lcm.good())
+        return -1;
+
+    Handler handlerObject;
+    lcm.subscribe("EXAMPLE", &Handler::handleMessage, &handlerObject);
+    while(0 == lcm.handle());
+
+    return 0;
+}
+```
+### 如何测试接收端？
++ 目前发现，接收端只能通过以太网卡接收，无线网卡可能是因为路由器的无线管制，连网卡都无法接收到数据
+```sh
+sudo tcpdump -i interface-name grep 7667
+```
++ 接收端无法正常触发接收数据的handler，怎么办？
+    + 你可能需要检查你的防火墙
+    ```sh
+    sudo iptables --list
+    ```
+    + 通过以下命令重置iptables，关闭防火墙
+    ```sh
+    sudo iptables -P INPUT ACCEPT
+    sudo iptables -P OUTPUT ACCEPT
+    sudo iptables -P FORWARD ACCEPT
+    sudo iptables -F
+    ```
+
+## Q&A
